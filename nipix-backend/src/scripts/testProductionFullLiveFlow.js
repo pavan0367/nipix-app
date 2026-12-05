@@ -3,8 +3,8 @@ const jwt = require('jsonwebtoken');
 const path = require('path');
 const { io: ioClient } = require(path.resolve(__dirname, '../../../nipix-frontend/node_modules/socket.io-client'));
 
-const API_BASE = 'https://nipix-app.onrender.com/api';
-const SOCKET_URL = 'https://nipix-app.onrender.com';
+const API_BASE = 'https://nipix-app-q6cl.onrender.com/api';
+const SOCKET_URL = 'https://nipix-app-q6cl.onrender.com';
 const JWT_SECRET = process.env.JWT_SECRET || 'NipixSecret2024!!';
 
 async function testProductionFullFlow() {

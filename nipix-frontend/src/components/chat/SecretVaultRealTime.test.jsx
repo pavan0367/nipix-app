@@ -85,13 +85,13 @@ describe('Secret Vault Real-Time Live Messaging Tests', () => {
 
   test('Socket.IO module is correctly imported and callable with production auth options', () => {
     const token = localStorage.getItem('nipix_token');
-    const socket = io('https://nipix-app.onrender.com', {
+    const socket = io('https://nipix-app-q6cl.onrender.com', {
       auth: { token },
       transports: ['websocket', 'polling']
     });
 
     expect(socket).toBeDefined();
-    expect(io).toHaveBeenCalledWith('https://nipix-app.onrender.com', {
+    expect(io).toHaveBeenCalledWith('https://nipix-app-q6cl.onrender.com', {
       auth: { token: 'test-jwt-token-123' },
       transports: ['websocket', 'polling']
     });
