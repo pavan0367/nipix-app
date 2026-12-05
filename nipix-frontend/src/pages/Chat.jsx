@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
+import { logout } from '../store/slices/authSlice';
+import { getStoredToken } from '../services/api';
 import {
   Search,
   ArrowLeft,
@@ -352,7 +354,10 @@ const HIDDEN_VAULT_MESSAGES = [
 ];
 
 const Chat = () => {
-  const { user: currentUser } = useSelector((state) => state.auth);
+  const dispatch = useDispatch();
+  const { user: currentUser, token: authToken } = useSelector((state) => state.auth);
+  const effectiveToken = (authToken && authToken !== 'null' && authToken !== 'undefined' ? authToken : null) || getStoredToken();
+  const isAuthenticated = Boolean(currentUser && effectiveToken);
   const navigate = useNavigate();
   const location = useLocation();
   const { botId } = useParams();
@@ -518,8 +523,8 @@ const Chat = () => {
   const [streamingBotId, setStreamingBotId] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
-  // Hidden Vault State
-  const [isVaultView, setIsVaultView] = useState(requestedHiddenView);
+  // Hidden Vault State (never open vault view unless authenticated)
+  const [isVaultView, setIsVaultView] = useState(() => Boolean(requestedHiddenView && isAuthenticated));
   const [vaultMessages, setVaultMessages] = useState(HIDDEN_VAULT_MESSAGES);
   const [vaultInput, setVaultInput] = useState('');
 
@@ -543,11 +548,12 @@ const Chat = () => {
     }
   }, [chatMessages]);
 
-  // Handle URL route params (/chat/:botId and /hidden-chat)
+  // Handle URL route params (/chat/:botId, /chat?view=hidden, and /hidden-chat)
   useEffect(() => {
-    if (location.pathname === '/hidden-chat') {
-      if (!currentUser) {
-        navigate('/login?redirect=hidden-chat');
+    if (requestedHiddenView) {
+      if (!isAuthenticated) {
+        setIsVaultView(false);
+        navigate('/login?redirect=hidden-chat', { replace: true });
       } else {
         setIsVaultView(true);
         setShowMobileChat(true);
@@ -560,15 +566,7 @@ const Chat = () => {
         setShowMobileChat(true);
       }
     }
-  }, [botId, location.pathname, currentUser, navigate]);
-
-  // Auto-switch to secret vault view if authenticated user comes back with ?view=hidden
-  useEffect(() => {
-    if (requestedHiddenView && currentUser) {
-      setIsVaultView(true);
-      setShowMobileChat(true);
-    }
-  }, [requestedHiddenView, currentUser]);
+  }, [botId, requestedHiddenView, isAuthenticated, navigate]);
 
   // Smart user scroll detector: stops forced auto-scroll if user scrolls up
   const handleContainerScroll = () => {
@@ -791,7 +789,7 @@ const Chat = () => {
 
   // Magic Wand Icon 🪄 Action: Entry point to Hidden Chat
   const handleSecretWandClick = () => {
-    if (!currentUser) {
+    if (!isAuthenticated) {
       navigate('/login?redirect=hidden-chat');
     } else {
       setIsVaultView(!isVaultView);
@@ -1044,10 +1042,15 @@ const Chat = () => {
 
   return (
     <div className="page-theme-chat">
-      {isVaultView ? (
+      {isVaultView && isAuthenticated ? (
         <SecretVault
           currentUser={currentUser}
           onClose={() => setIsVaultView(false)}
+          onRequireAuth={() => {
+            dispatch(logout());
+            setIsVaultView(false);
+            navigate('/login?redirect=hidden-chat', { replace: true });
+          }}
         />
       ) : (
         <div className="chat-messaging-grid">

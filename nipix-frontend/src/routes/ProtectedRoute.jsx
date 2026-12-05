@@ -1,12 +1,14 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import { getStoredToken } from '../services/api';
 
-const ProtectedRoute = ({ children }) => {
+const ProtectedRoute = ({ children, redirectTo = '/login' }) => {
   const { user, token } = useSelector((state) => state.auth);
+  const effectiveToken = (token && token !== 'null' && token !== 'undefined' ? token : null) || getStoredToken();
 
-  if (!token && !user) {
-    return <Navigate to="/login" replace />;
+  if (!effectiveToken || !user) {
+    return <Navigate to={redirectTo} replace />;
   }
 
   return children;

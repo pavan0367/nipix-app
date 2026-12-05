@@ -1,13 +1,19 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import api from '../../services/api';
+import api, { getStoredToken } from '../../services/api';
 
-// Safe initial user restoration from localStorage to prevent session loss on page refresh
+// Safe initial session restoration: only restore user if a valid token also exists
+const initialToken = getStoredToken();
 let initialUser = null;
 try {
   const saved = localStorage.getItem('nipix_user');
-  initialUser = saved ? JSON.parse(saved) : null;
+  if (saved && initialToken) {
+    initialUser = JSON.parse(saved);
+  } else if (saved && !initialToken) {
+    localStorage.removeItem('nipix_user');
+  }
 } catch (e) {
   initialUser = null;
+  localStorage.removeItem('nipix_user');
 }
 
 // 1. Login Thunk
@@ -77,7 +83,7 @@ export const googleAuthThunk = createAsyncThunk('auth/googleAuth', async (creden
 // 5. Load Current User / Validate Session Thunk
 export const loadUser = createAsyncThunk('auth/loadUser', async (_, { rejectWithValue }) => {
   try {
-    const token = localStorage.getItem('nipix_token');
+    const token = getStoredToken();
     if (!token) return null;
     const res = await api.get('/auth/me');
     if (res.data?.user) {
@@ -87,6 +93,7 @@ export const loadUser = createAsyncThunk('auth/loadUser', async (_, { rejectWith
   } catch (err) {
     if (err.response?.status === 401) {
       localStorage.removeItem('nipix_token');
+      localStorage.removeItem('token');
       localStorage.removeItem('nipix_user');
     }
     return rejectWithValue(err.response?.data || { message: err.message });
@@ -97,7 +104,7 @@ const authSlice = createSlice({
   name: 'auth',
   initialState: {
     user: initialUser,
-    token: localStorage.getItem('nipix_token'),
+    token: initialToken,
     loading: false,
     error: null
   },
@@ -106,6 +113,7 @@ const authSlice = createSlice({
       state.user = null;
       state.token = null;
       localStorage.removeItem('nipix_token');
+      localStorage.removeItem('token');
       localStorage.removeItem('nipix_user');
     },
     setUser: (state, action) => {

@@ -67,6 +67,10 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
           } catch {
             safeTarget = redirectTarget;
           }
+          if (safeTarget === 'hidden-chat') {
+            navigate('/chat?view=hidden');
+            return;
+          }
           if (safeTarget && safeTarget.startsWith('/') && !safeTarget.startsWith('//')) {
             navigate(safeTarget);
             return;

@@ -35,10 +35,14 @@ function AppContent() {
   }, [isChatRoute]);
 
   useEffect(() => {
-    if (token) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-      axios.defaults.headers.common['x-auth-token'] = token;
+    const validToken = token && token !== 'null' && token !== 'undefined' ? token : null;
+    if (validToken) {
+      axios.defaults.headers.common['Authorization'] = `Bearer ${validToken}`;
+      axios.defaults.headers.common['x-auth-token'] = validToken;
       dispatch(loadUser());
+    } else {
+      delete axios.defaults.headers.common['Authorization'];
+      delete axios.defaults.headers.common['x-auth-token'];
     }
   }, [token, dispatch]);
 

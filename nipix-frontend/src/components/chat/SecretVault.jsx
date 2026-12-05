@@ -42,16 +42,19 @@ import {
   Smile
 } from 'lucide-react';
 import vaultApi from '../../services/vaultApi';
+import { getStoredToken } from '../../services/api';
 import { getCurrentSystemTime } from '../../pages/Chat';
 import { io } from 'socket.io-client';
 import { SOCKET_URL } from '../../utils/constants';
 import { useCall } from '../../context/CallContext';
 
-const SecretVault = ({ currentUser, onClose }) => {
-  const activeUser = currentUser || JSON.parse(localStorage.getItem('nipix_user') || 'null');
+const SecretVault = ({ currentUser, onClose, onRequireAuth }) => {
+  const storedToken = getStoredToken();
+  const activeUser = currentUser || (storedToken ? JSON.parse(localStorage.getItem('nipix_user') || 'null') : null);
+  const hasAuthSession = Boolean(activeUser && storedToken);
 
-  // Vault Navigation State: 'LOADING' | 'PIN_CREATE' | 'PIN_ENTRY' | 'FORGOT_PIN_DATE' | 'SET_NEW_PIN' | 'DASHBOARD'
-  const [viewState, setViewState] = useState('LOADING');
+  // Vault Navigation State: 'LOADING' | 'AUTH_REQUIRED' | 'STATUS_ERROR' | 'PIN_CREATE' | 'PIN_ENTRY' | 'FORGOT_PIN_DATE' | 'SET_NEW_PIN' | 'DASHBOARD'
+  const [viewState, setViewState] = useState(hasAuthSession ? 'LOADING' : 'AUTH_REQUIRED');
 
   // Vault Server Config Status
   const [vaultStatus, setVaultStatus] = useState({
@@ -164,11 +167,31 @@ const SecretVault = ({ currentUser, onClose }) => {
   // -------------------------------------------------------------------------
   // INITIAL STATUS CHECK
   // -------------------------------------------------------------------------
+  const handleUnauthorized = () => {
+    localStorage.removeItem('nipix_token');
+    localStorage.removeItem('token');
+    localStorage.removeItem('nipix_user');
+    setViewState('AUTH_REQUIRED');
+    if (typeof onRequireAuth === 'function') {
+      onRequireAuth();
+    } else if (typeof window !== 'undefined' && window.location && !window.location.pathname.startsWith('/login')) {
+      window.location.assign('/login?redirect=hidden-chat');
+    }
+  };
+
   useEffect(() => {
+    if (!hasAuthSession) {
+      handleUnauthorized();
+      return;
+    }
     fetchVaultStatus();
-  }, []);
+  }, [hasAuthSession]);
 
   const fetchVaultStatus = async () => {
+    if (!getStoredToken()) {
+      handleUnauthorized();
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -180,8 +203,12 @@ const SecretVault = ({ currentUser, onClose }) => {
         setViewState('PIN_CREATE');
       }
     } catch (err) {
-      console.error('Failed to get vault status:', err);
-      setViewState('PIN_CREATE');
+      if (err.response?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      setErrorMsg(err.response?.data?.message || 'Unable to verify Secret Vault status. Please try again.');
+      setViewState('STATUS_ERROR');
     } finally {
       setLoading(false);
     }
@@ -427,6 +454,10 @@ const SecretVault = ({ currentUser, onClose }) => {
         setRecoveryDate('');
       }, 500);
     } catch (err) {
+      if (err.response?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       setErrorMsg(err.response?.data?.message || err.message || 'Failed to setup Secret Vault.');
     } finally {
       setLoading(false);
@@ -451,6 +482,10 @@ const SecretVault = ({ currentUser, onClose }) => {
       setPinInput('');
       setViewState('DASHBOARD');
     } catch (err) {
+      if (err.response?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       setErrorMsg(err.response?.data?.message || err.message || 'Incorrect PIN.');
     } finally {
       setLoading(false);
@@ -484,6 +519,10 @@ const SecretVault = ({ currentUser, onClose }) => {
         setErrorMsg('Recovery details do not match.');
       }
     } catch (err) {
+      if (err.response?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       setErrorMsg(err.response?.data?.message || 'Recovery details do not match.');
     } finally {
       setLoading(false);
@@ -521,6 +560,10 @@ const SecretVault = ({ currentUser, onClose }) => {
         setViewState('DASHBOARD');
       }, 600);
     } catch (err) {
+      if (err.response?.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       setErrorMsg(err.response?.data?.message || err.message || 'Failed to reset PIN.');
     } finally {
       setLoading(false);
@@ -902,6 +945,92 @@ const SecretVault = ({ currentUser, onClose }) => {
         }}
       >
         <Sparkles size={32} className="animate-spin" color="var(--accent-emerald)" />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: AUTH REQUIRED STATE (NEVER RENDER PIN SETUP WHEN UNAUTHENTICATED)
+  // =========================================================================
+  if (viewState === 'AUTH_REQUIRED') {
+    return (
+      <div
+        style={{
+          flex: 1,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '24px 20px',
+          background: 'var(--bg-primary)',
+          textAlign: 'center'
+        }}
+      >
+        <Shield size={36} color="var(--accent-emerald)" style={{ marginBottom: '12px' }} />
+        <h2 style={{ color: 'var(--text-main)', fontSize: '1.2rem', fontWeight: '700', margin: '0 0 8px 0' }}>
+          Sign In Required for Secret Vault
+        </h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '0 0 18px 0', maxWidth: '360px' }}>
+          Please sign in to your Nipix account to access or configure your encrypted Secret Vault.
+        </p>
+        <button
+          type="button"
+          className="btn-vault"
+          onClick={handleUnauthorized}
+          style={{ padding: '10px 20px', borderRadius: '10px', fontWeight: '700' }}
+        >
+          Sign In to Continue
+        </button>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // RENDER: STATUS ERROR STATE (DO NOT FALL BACK TO PIN_CREATE ON ERROR)
+  // =========================================================================
+  if (viewState === 'STATUS_ERROR') {
+    return (
+      <div
+        style={{
+          flex: 1,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '24px 20px',
+          background: 'var(--bg-primary)',
+          textAlign: 'center'
+        }}
+      >
+        <AlertCircle size={36} color="#ef4444" style={{ marginBottom: '12px' }} />
+        <h2 style={{ color: 'var(--text-main)', fontSize: '1.15rem', fontWeight: '700', margin: '0 0 8px 0' }}>
+          Unable to Load Secret Vault
+        </h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '0 0 18px 0', maxWidth: '360px' }}>
+          {errorMsg || 'Please check your connection and try again.'}
+        </p>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button
+            type="button"
+            className="btn-vault"
+            onClick={fetchVaultStatus}
+            style={{ padding: '10px 20px', borderRadius: '10px', fontWeight: '700' }}
+          >
+            Retry
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={onClose}
+              style={{ padding: '10px 18px', borderRadius: '10px', fontWeight: '600' }}
+            >
+              Back
+            </button>
+          )}
+        </div>
       </div>
     );
   }

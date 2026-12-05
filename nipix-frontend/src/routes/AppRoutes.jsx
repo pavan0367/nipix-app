@@ -40,7 +40,7 @@ const AppRoutes = () => {
       {/* Chat Routes: Open for public AI bots, hidden-chat requires auth */}
       <Route path="/chat" element={<Chat />} />
       <Route path="/chat/:botId" element={<Chat />} />
-      <Route path="/hidden-chat" element={<Chat />} />
+      <Route path="/hidden-chat" element={<ProtectedRoute redirectTo="/login?redirect=hidden-chat"><Chat /></ProtectedRoute>} />
 
       {/* Auth Entry Routes */}
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
