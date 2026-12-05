@@ -35,6 +35,11 @@ class GoogleSignInErrorBoundary extends Component {
   }
 }
 
+// Module-level GIS singleton guards to prevent duplicate initialization across re-renders/tab switches
+let initializedClientId = null;
+let initializedGsiInstance = null;
+let activeCredentialCallback = null;
+
 const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Google" }) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -85,6 +90,7 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
         setErrorMsg(res.payload?.message || 'Google authentication failed.');
       }
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       if (isMountedRef.current) {
         setErrorMsg(err.message || 'Google sign-in error.');
       }
@@ -95,23 +101,39 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
     }
   }, [dispatch, navigate, redirectTarget]);
 
+  // Keep latest credential handler wired without re-initializing GIS
+  useEffect(() => {
+    activeCredentialCallback = handleCredentialResponse;
+  }, [handleCredentialResponse]);
+
   useEffect(() => {
     isMountedRef.current = true;
     if (!googleClientId) return;
 
     let checkInterval = null;
+    let attachedScript = null;
 
     const renderGsiButton = () => {
       if (!isMountedRef.current || !googleBtnContainerRef.current) return;
-      if (!window.google?.accounts?.id) return;
+      const gsiId = window.google?.accounts?.id;
+      if (!gsiId) return;
 
       try {
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: handleCredentialResponse,
-          auto_select: false,
-          cancel_on_tap_outside: true,
-        });
+        // Initialize GIS strictly once per Client ID / GIS instance
+        if (initializedClientId !== googleClientId || initializedGsiInstance !== gsiId) {
+          gsiId.initialize({
+            client_id: googleClientId,
+            callback: (response) => {
+              if (typeof activeCredentialCallback === 'function') {
+                activeCredentialCallback(response);
+              }
+            },
+            auto_select: false,
+            cancel_on_tap_outside: true,
+          });
+          initializedClientId = googleClientId;
+          initializedGsiInstance = gsiId;
+        }
 
         const container = googleBtnContainerRef.current;
         if (container) {
@@ -123,7 +145,7 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
           const measuredWidth = container.parentElement?.offsetWidth || 356;
           const clampedWidth = Math.min(Math.max(measuredWidth - 4, 200), 400);
 
-          window.google.accounts.id.renderButton(container, {
+          gsiId.renderButton(container, {
             type: 'standard',
             theme: 'filled_black',
             size: 'large',
@@ -136,36 +158,38 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
           if (isMountedRef.current) {
             setIsGsiRendered(true);
           }
-
-          // Safely attempt One Tap without throwing on FedCM suppression
-          try {
-            window.google.accounts.id.prompt((notification) => {
-              // Notification state handled silently
-            });
-          } catch {
-            // FedCM / One Tap suppression is completely non-fatal
-          }
         }
 
-        if (checkInterval) clearInterval(checkInterval);
+        if (checkInterval) {
+          clearInterval(checkInterval);
+          checkInterval = null;
+        }
       } catch (err) {
-        console.warn('Google GSI render notice:', err.message);
+        if (err?.name !== 'AbortError') {
+          console.warn('Google GSI render notice:', err.message);
+        }
       }
+    };
+
+    const handleScriptLoad = () => {
+      if (isMountedRef.current) renderGsiButton();
     };
 
     if (window.google?.accounts?.id) {
       renderGsiButton();
     } else {
-      if (!document.querySelector('script[src="https://accounts.google.com/gsi/client"]')) {
+      const existingScript = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (!existingScript) {
         const script = document.createElement('script');
         script.src = 'https://accounts.google.com/gsi/client';
         script.async = true;
         script.defer = true;
-        script.onload = () => {
-          if (isMountedRef.current) renderGsiButton();
-        };
+        script.addEventListener('load', handleScriptLoad);
         document.head.appendChild(script);
+        attachedScript = script;
       } else {
+        existingScript.addEventListener('load', handleScriptLoad);
+        attachedScript = existingScript;
         checkInterval = setInterval(() => {
           if (window.google?.accounts?.id) {
             renderGsiButton();
@@ -177,10 +201,13 @@ const GoogleSignInButtonInner = ({ redirectTarget, buttonText = "Sign in with Go
     return () => {
       isMountedRef.current = false;
       if (checkInterval) clearInterval(checkInterval);
+      if (attachedScript) {
+        attachedScript.removeEventListener('load', handleScriptLoad);
+      }
       // NOTE: Do NOT manually removeChild or mutate container during React unmount!
       // React will naturally remove the wrapper element from DOM.
     };
-  }, [googleClientId, buttonText, handleCredentialResponse]);
+  }, [googleClientId, buttonText]);
 
   return (
     <div style={{ width: '100%', marginTop: '14px' }}>
